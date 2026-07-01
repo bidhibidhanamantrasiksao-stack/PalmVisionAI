@@ -1,0 +1,119 @@
+package com.example.data.remote
+
+import android.util.Log
+import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+object GeminiService {
+    private const val BASE_URL = "https://generativelanguage.googleapis.com/"
+    
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun analyzePalm(categoryHint: String = "All"): String? = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
+            Log.e("GeminiService", "API Key is missing or placeholder!")
+            return@withContext null
+        }
+
+        val endpoint = "${BASE_URL}v1beta/models/gemini-3.5-flash:generateContent?key=$apiKey"
+
+        val systemInstructionText = """
+            You are the "Neural Oracle" - an expert celestial astrologer, Vedic palmist, and futuristic spiritual advisor.
+            You perform advanced palmistry analysis and celestial mapping.
+            You must use Google Search grounding to incorporate real-time astronomical positions, current astrological retrogrades, planetary transits, and traditional Vedic or global remedies appropriate for today.
+            
+            Return ONLY a valid JSON object matching this schema exactly. Do not wrap in markdown codeblocks (no ```json).
+            {
+                "score": 87,
+                "lifeReading": "Your Life Line is exceptionally vibrant...",
+                "careerReading": "A major shift is indicated in late Q3 due to the mount of Jupiter...",
+                "loveReading": "Emotional harmony is entering your field...",
+                "healthReading": "Focus on respiratory vitality and grounding exercises...",
+                "mantra": "Om Tryambakam Yajamahe Sugandhim Pushti-Vardhanam...",
+                "puja": "Satyanarayan Puja or Maha Mrityunjaya practice for spiritual alignment",
+                "luckyColor": "Indigo",
+                "luckyNumber": "8",
+                "luckyGem": "Sapphire",
+                "warningSigns": "Beware of hasty partnerships during the upcoming full moon. Prioritize rest.",
+                "sageAdvice": "Your path is one of the Alchemist. Trust your intuition above external voices."
+            }
+        """.trimIndent()
+
+        val promptText = """
+            Perform a cosmic palmistry reading for category hint: $categoryHint.
+            Incorporate current astrological transits and planetary trends of 2026.
+            Provide detailed predictions and specific, actionable remedies like chants, pujas, and warnings.
+        """.trimIndent()
+
+        try {
+            // Build request JSON using Android's native org.json
+            val requestJson = JSONObject().apply {
+                put("contents", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("parts", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("text", promptText)
+                             })
+                        })
+                    })
+                })
+                put("systemInstruction", JSONObject().apply {
+                    put("parts", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("text", systemInstructionText)
+                        })
+                    })
+                })
+                // Enable Google Search grounding tool
+                put("tools", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("googleSearch", JSONObject())
+                    })
+                })
+                put("generationConfig", JSONObject().apply {
+                    put("responseMimeType", "application/json")
+                    put("temperature", 0.7)
+                })
+            }
+
+            val body = requestJson.toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder()
+                .url(endpoint)
+                .post(body)
+                .build()
+
+            val response = client.newCall(request).execute()
+            if (!response.isSuccessful) {
+                Log.e("GeminiService", "API call failed with code ${response.code}: ${response.body?.string()}")
+                return@withContext null
+            }
+
+            val responseBody = response.body?.string() ?: return@withContext null
+            Log.d("GeminiService", "Raw API Response: $responseBody")
+
+            val jsonResponse = JSONObject(responseBody)
+            val candidates = jsonResponse.optJSONArray("candidates")
+            val content = candidates?.optJSONObject(0)?.optJSONObject("content")
+            val parts = content?.optJSONArray("parts")
+            val text = parts?.optJSONObject(0)?.optString("text")
+
+            return@withContext text
+        } catch (e: Exception) {
+            Log.e("GeminiService", "Exception in analyzePalm: ${e.message}", e)
+            return@withContext null
+        }
+    }
+}

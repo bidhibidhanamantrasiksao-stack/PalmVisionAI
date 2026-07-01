@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "511264784889",
+    "project_id": "newplam-1310c",
+    "storage_bucket": "newplam-1310c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:511264784889:android:c1d61a43aed6db86d17d28",
+        "android_client_info": {
+          "package_name": "com.aistudio.palmvision.vksyqc"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5YLTn8dv8MI7w9id0M6S7dMVpk-Bk7oA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

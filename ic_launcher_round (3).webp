@@ -1,0 +1,219 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.ui.components.CosmicBackground
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+
+@Composable
+fun ScanningView(viewModel: MainViewModel) {
+    val progress by viewModel.scanProgress.collectAsState()
+    val logText by viewModel.scanLog.collectAsState()
+    val showHandTypeDialog by viewModel.showHandTypeChoiceDialog.collectAsState()
+
+    if (showHandTypeDialog) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .background(CosmicSurfaceHigh, RoundedCornerShape(24.dp))
+                    .border(2.dp, GoldAccent.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                    .padding(24.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "HAND POLARITY UNCERTAIN",
+                        color = GoldAccent,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Our neural alignment detected high cosmic variance on your planetary mounts. Is this your Left hand or Right hand?",
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.resolveHandTypeUncertainty("LEFT") },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
+                        ) {
+                            Text("LEFT HAND", color = CosmicBackground, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { viewModel.resolveHandTypeUncertainty("RIGHT") },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldAccent)
+                        ) {
+                            Text("RIGHT HAND", color = CosmicBackground, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    CosmicBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "THETA_FREQ: 4.8Hz",
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                color = NeonCyan.copy(alpha = 0.7f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Scanner Ring
+            Box(
+                modifier = Modifier
+                    .size(280.dp)
+                    .background(Color(0x1A1D0C26), shape = CircleShape)
+                    .border(1.dp, NeonCyan.copy(alpha = 0.3f)),
+                contentAlignment = Alignment.Center
+            ) {
+                val infiniteTransition = rememberInfiniteTransition(label = "rotations")
+                val rotationAngle by infiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(15000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "rotate"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(240.dp)
+                        .border(1.dp, GoldAccent.copy(alpha = 0.1f), CircleShape)
+                )
+
+                AsyncImage(
+                    model = "https://lh3.googleusercontent.com/aida-public/AB6AXuDD5TMCWGthyxEbOhVFPhHgGUwaG4Kv5LikSxrrtYwvvO0FNGyZjc3v8jP0qWbLJCZakhLvqXucvyhPqjnd122z5VSUa_P11dmyQUwlwmjCEHycjmqcJEWQ5g4m5TGuIwpKrSXOlQQ_GTX6HBnGSbFvS69uH1jJ3IxMfytXEPv3uZMrpohDSPjuEWeZxgChwivxbgDzUqVVTRsW92p5LVFJPu0T7Jn0S-se4I801o-5-jUtPi9_9MfiXgypnzyYXyxr6T6kVci7WA4",
+                    contentDescription = "Hand Overlay",
+                    modifier = Modifier
+                        .size(190.dp)
+                        .rotate(rotationAngle / 3f),
+                    contentScale = ContentScale.Fit
+                )
+
+                // Linear Laser Scanning lines
+                val laserTransition = rememberInfiniteTransition(label = "laser_scan")
+                val laserY by laserTransition.animateFloat(
+                    initialValue = -110f,
+                    targetValue = 110f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(3000, easing = EaseInOutSine),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "laser"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .height(3.dp)
+                        .offset(y = laserY.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, NeonPurple, Color.Transparent)
+                            )
+                        )
+                )
+
+                // HUD Progress indicator
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-10).dp, y = (-10).dp)
+                        .size(70.dp)
+                        .background(CosmicSurfaceHigh.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                        .border(1.dp, GoldAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            progress = { progress / 100f },
+                            color = GoldAccent,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text("$progress%", color = GoldAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = logText,
+                fontSize = 14.sp,
+                color = GoldAccent,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "AURA_INDEX: 0.92  •  KARMA_FLOW: STABLE",
+                fontSize = 11.sp,
+                color = TextSecondary,
+                fontFamily = FontFamily.Monospace
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Text(
+                text = "Hold your palm steady while the Neural Oracle decodes your celestial imprint.",
+                fontSize = 14.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp)
+            )
+        }
+    }
+}

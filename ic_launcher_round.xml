@@ -1,0 +1,219 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.navigation.Screen
+import com.example.ui.components.*
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+
+@Composable
+fun CelestialView(viewModel: MainViewModel) {
+    val scan by viewModel.currentScan.collectAsState()
+    var expandedSection by remember { mutableStateOf("life") }
+
+    Scaffold(
+        topBar = { CosmicAppBar("Celestial Blueprint", onBack = { viewModel.navigateTo(Screen.REPORT) }) },
+        bottomBar = { CosmicBottomNav(Screen.REPORT) { viewModel.navigateTo(it) } }
+    ) { innerPadding ->
+        CosmicBackground {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                item {
+                    Text(
+                        "Your Celestial Blueprint",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontFamily = FontFamily.Serif
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Detailed celestial parameters mapped directly from your lines.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                // Accordion 1: Life Path
+                item {
+                    val energyLabelColor = MaterialTheme.colorScheme.secondary
+                    val energyValColor = MaterialTheme.colorScheme.primary
+                    AccordionItem(
+                        title = "Life Path & Vitality",
+                        isExpanded = expandedSection == "life",
+                        onToggle = { expandedSection = if (expandedSection == "life") "" else "life" },
+                        icon = Icons.Default.Psychology
+                    ) {
+                        Column {
+                            Text(scan?.lifeReading ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Column {
+                                        Text("ENERGY LEVEL", color = energyLabelColor, fontSize = 9.sp)
+                                        Text("HIGH VIBRANCY", color = energyValColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Column {
+                                        Text("RELIABILITY", color = energyLabelColor, fontSize = 9.sp)
+                                        Text("94% CRYSTAL", color = energyValColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Accordion 2: Career
+                item {
+                    AccordionItem(
+                        title = "Career & Ambition",
+                        isExpanded = expandedSection == "career",
+                        onToggle = { expandedSection = if (expandedSection == "career") "" else "career" },
+                        icon = Icons.Default.Work
+                    ) {
+                        Column {
+                            AsyncImage(
+                                model = "https://lh3.googleusercontent.com/aida-public/AB6AXuCYKJcUKdS0JXQA_82xm8hHlHjL-tHaVdKnNdICaCJs8kwKqrFneUI4o5Ccm9d0D1sIxioF74mjGAdh0Yj-hvSOzBk0GTUT6s4JgNLIbB7AZvRN8JC4xWN06TNgi15GVNJPLMF-PkHDpvUo1kCUC0Lxu0e8xhYbmSwc_YRj0sG2tEmLFC4cHclvNprXobsOoLGrtLvyDCPS0kC8TyYUtu9IZbbGHzwPSu_rfibJ8Kd7sJHJycPF3TcY0YftOg_tm_JphiD_LLj6Ydk",
+                                contentDescription = "Cosmic Charts",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(100.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(scan?.careerReading ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        }
+                    }
+                }
+
+                // Accordion 3: Love
+                item {
+                    AccordionItem(
+                        title = "Love & Relationships",
+                        isExpanded = expandedSection == "love",
+                        onToggle = { expandedSection = if (expandedSection == "love") "" else "love" },
+                        icon = Icons.Default.Favorite
+                    ) {
+                        Text(scan?.loveReading ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    }
+                }
+
+                // Lucky Symbols Bento
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("COSMIC ALIGNMENT CODES", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LuckyItemBox(title = "COLOR", value = scan?.luckyColor ?: "Indigo", modifier = Modifier.weight(1f))
+                            LuckyItemBox(title = "NUMBER", value = scan?.luckyNumber ?: "8", modifier = Modifier.weight(1f))
+                            LuckyItemBox(title = "GEMSTONE", value = scan?.luckyGem ?: "Sapphire", modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                // Warnings Card
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Warning, contentDescription = "Warning", tint = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("WARNING SIGNS", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = scan?.warningSigns ?: "",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+
+                // Sage Advice Card
+                item {
+                    val adviceGold = MaterialTheme.colorScheme.primary
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)),
+                        border = BorderStroke(1.dp, adviceGold.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .drawWithContent {
+                                    drawContent()
+                                    drawLine(
+                                        color = adviceGold,
+                                        start = Offset(0f, 0f),
+                                        end = Offset(0f, size.height),
+                                        strokeWidth = 8f
+                                    )
+                                }
+                                .padding(16.dp)
+                        ) {
+                            Text("Sage Advice", color = adviceGold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = scan?.sageAdvice ?: "",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.example.data.model.PalmScan
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PalmScanDao {
+    @Query("SELECT * FROM palm_scans ORDER BY timestamp DESC")
+    fun getAllScans(): Flow<List<PalmScan>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertScan(scan: PalmScan): Long
+
+    @Query("DELETE FROM palm_scans WHERE id = :id")
+    suspend fun deleteScanById(id: Int)
+
+    @Query("UPDATE palm_scans SET isFavorite = :isFavorite WHERE id = :id")
+    suspend fun updateFavorite(id: Int, isFavorite: Boolean)
+
+    @Query("DELETE FROM palm_scans")
+    suspend fun deleteAllScans()
+}

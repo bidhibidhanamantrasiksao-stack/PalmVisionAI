@@ -1,0 +1,133 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.navigation.Screen
+import com.example.ui.components.CosmicBackground
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+import kotlinx.coroutines.delay
+
+@Composable
+fun SplashView(viewModel: MainViewModel) {
+    var loadingFinished by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(3000) // 3 seconds splash
+        loadingFinished = true
+        // Redirect based on login state
+        if (!viewModel.isOnboardingCompleted) {
+            viewModel.navigateTo(Screen.ONBOARDING)
+        } else if (viewModel.currentUser.value != null) {
+            viewModel.navigateTo(Screen.HOME)
+        } else {
+            viewModel.navigateTo(Screen.AUTH)
+        }
+    }
+
+    CosmicBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Glowing scanning circles behind logo
+            Box(
+                modifier = Modifier.size(240.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+                val pulseScale by infiniteTransition.animateFloat(
+                    initialValue = 0.9f,
+                    targetValue = 1.3f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(3000, easing = EaseInOutBack),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "scale"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(180.dp)
+                        .scale(pulseScale)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.05f), shape = CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.2f), shape = CircleShape)
+                )
+
+                AsyncImage(
+                    model = "https://lh3.googleusercontent.com/aida-public/AB6AXuDLYnHtKT2kDg83-BCph5AX72OehA9GaMVmI5BWxwlVa50E2wUYhkFAJ57I5FGvNXb7EX6fZxc-6X2cguih06Ms4i-vxgM3cT2lc8FSu6SmshMLAOPqvOb-pZyrALMtof3y96UQ3Y3_w9yiEaV7MmLSkes5Axhs_ipb4f8HtDgmoyWBsxL0c6qcjzQBQj4BcRFCWMu5JvoNIXjo9ZfEdVjnOJmv5YDSb1FPkT4L7GTeuPX4-UYuh83UIkF5sAg94iYqPwKmca_hDG4",
+                    contentDescription = "Palm Vision AI Logo",
+                    modifier = Modifier.size(160.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Text(
+                text = "Palm Vision AI",
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                fontFamily = FontFamily.Serif,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "DISCOVER THE SECRETS IN YOUR PALM",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.tertiary,
+                letterSpacing = 2.sp,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(120.dp))
+
+            // Progress loader
+            LinearProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .width(160.dp)
+                    .clip(RoundedCornerShape(4.dp))
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Reading your destiny...",
+                fontSize = 14.sp,
+                fontStyle = FontStyle.Italic,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.alpha(0.7f)
+            )
+        }
+    }
+}

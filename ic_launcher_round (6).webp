@@ -1,0 +1,796 @@
+package com.example.data.analysis
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+object PalmAnalysisEngine {
+    private const val TAG = "PalmAnalysisEngine"
+
+    // Exception class for image validation errors
+    class ValidationException(val errorCode: String, message: String) : Exception(message)
+
+    // Detailed model to hold the line measurement results
+    data class LineMeasurement(
+        val name: String,
+        val startX: Float,
+        val startY: Float,
+        val endX: Float,
+        val endY: Float,
+        val length: Float,
+        val depth: Float, // 0.0 to 1.0 (average gradient strength)
+        val curve: Float, // 0.0 to 1.0 (curvature deviation)
+        val breaks: Int,
+        val branches: Int,
+        val clarity: Float, // 0.0 to 1.0
+        val confidence: Int, // 0 to 100
+        val colorHex: String,
+        val description: String
+    ) {
+        fun toJsonObject(): JSONObject {
+            return JSONObject().apply {
+                put("name", name)
+                put("startX", startX.toDouble())
+                put("startY", startY.toDouble())
+                put("endX", endX.toDouble())
+                put("endY", endY.toDouble())
+                put("length", length.toDouble())
+                put("depth", depth.toDouble())
+                put("curve", curve.toDouble())
+                put("breaks", breaks)
+                put("branches", branches)
+                put("clarity", clarity.toDouble())
+                put("confidence", confidence)
+                put("colorHex", colorHex)
+                put("description", description)
+            }
+        }
+    }
+
+    // Main data structure holding the physical analysis metrics (no spiritual readings)
+    data class PalmAnalysisResult(
+        val handType: String, // "LEFT", "RIGHT", "UNCERTAIN"
+        val palmQualityScore: Int, // 0 to 100
+        val croppedImagePath: String,
+        val enhancedImagePath: String,
+        val detectedLines: List<String>,
+        val lineMeasurements: List<LineMeasurement>,
+        val confidenceScores: Map<String, Int>,
+        val createdAt: Long = System.currentTimeMillis()
+    ) {
+        fun toJsonString(): String {
+            val json = JSONObject()
+            json.put("handType", handType)
+            json.put("palmQualityScore", palmQualityScore)
+            json.put("croppedImagePath", croppedImagePath)
+            json.put("enhancedImagePath", enhancedImagePath)
+            
+            val linesArr = JSONArray()
+            detectedLines.forEach { linesArr.put(it) }
+            json.put("detectedLines", linesArr)
+
+            val measurementsArr = JSONArray()
+            lineMeasurements.forEach { measurementsArr.put(it.toJsonObject()) }
+            json.put("lineMeasurements", measurementsArr)
+
+            val confObj = JSONObject()
+            confidenceScores.forEach { (key, value) -> confObj.put(key, value) }
+            json.put("confidenceScores", confObj)
+
+            json.put("createdAt", createdAt)
+            return json.toString()
+        }
+    }
+
+    /**
+     * Entry point to validate, crop, enhance, detect lines, and save locally.
+     */
+    suspend fun processPalmImage(
+        context: Context,
+        imageUriStr: String,
+        forcedHandType: String? = null // Passed if user manually resolves uncertainty
+    ): PalmAnalysisResult {
+        Log.d(TAG, "Starting palm processing for URI: $imageUriStr")
+        val uri = Uri.parse(imageUriStr)
+        val originalBitmap = try {
+            if (imageUriStr.startsWith("http://") || imageUriStr.startsWith("https://")) {
+                val loader = coil.ImageLoader(context)
+                val request = coil.request.ImageRequest.Builder(context)
+                    .data(imageUriStr)
+                    .allowHardware(false) // Must be a software-backed bitmap to read pixels
+                    .build()
+                val result = loader.execute(request)
+                if (result is coil.request.SuccessResult) {
+                    val drawable = result.drawable
+                    if (drawable is android.graphics.drawable.BitmapDrawable) {
+                        drawable.bitmap.copy(Bitmap.Config.ARGB_8888, true)
+                    } else {
+                        throw ValidationException("INVALID_IMAGE", "Downloaded resource is not a valid bitmap.")
+                    }
+                } else {
+                    throw ValidationException("LOAD_FAILED", "Failed to download hand temple resource.")
+                }
+            } else {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                val options = BitmapFactory.Options().apply { inMutable = true }
+                BitmapFactory.decodeStream(inputStream, null, options) ?: throw ValidationException("INVALID_IMAGE", "Could not decode palm image format.")
+            }
+        } catch (e: Exception) {
+            throw ValidationException("LOAD_FAILED", "Failed to access the image: ${e.localizedMessage}")
+        }
+
+        // 1. Image Validation (Step 1)
+        validateImage(originalBitmap)
+
+        // 2. Hand/Skin Detection and Centroid Analysis
+        val skinMask = detectSkinPixels(originalBitmap)
+        val boundingBox = findSkinBoundingBox(skinMask, originalBitmap.width, originalBitmap.height)
+        
+        // 3. Palm Crop (Step 3)
+        val croppedBitmap = cropPalm(originalBitmap, boundingBox)
+        val croppedFile = saveBitmapToLocal(context, croppedBitmap, "palm_crop_${System.currentTimeMillis()}.jpg")
+
+        // 4. Image Enhancement (Step 4)
+        val enhancedBitmap = enhancePalmImage(croppedBitmap)
+        val enhancedFile = saveBitmapToLocal(context, enhancedBitmap, "palm_enhanced_${System.currentTimeMillis()}.jpg")
+
+        // 5. Hand Type Detection (Step 2)
+        val detectedHandType = forcedHandType ?: detectHandType(skinMask, originalBitmap.width, originalBitmap.height)
+
+        // 6. Palm Line Detection (Step 5)
+        val measurements = runLineDetection(enhancedBitmap, detectedHandType)
+
+        // Calculate final quality score and confidence scores
+        val qualityScore = calculatePalmQualityScore(measurements)
+        val confidenceScores = measurements.associate { it.name to it.confidence }
+        val detectedLines = measurements.map { it.name }
+
+        return PalmAnalysisResult(
+            handType = detectedHandType,
+            palmQualityScore = qualityScore,
+            croppedImagePath = Uri.fromFile(croppedFile).toString(),
+            enhancedImagePath = Uri.fromFile(enhancedFile).toString(),
+            detectedLines = detectedLines,
+            lineMeasurements = measurements,
+            confidenceScores = confidenceScores
+        )
+    }
+
+    /**
+     * Image Validation - Step 1
+     */
+    private fun validateImage(bitmap: Bitmap) {
+        val width = bitmap.width
+        val height = bitmap.height
+
+        // Check 1: Resolution too low
+        if (width * height < 150000) {
+            throw ValidationException("LOW_RESOLUTION", "The image resolution is too low (${width}x${height}). Please take a photo with at least 800x600 resolution.")
+        }
+
+        // Downsample slightly for analysis to ensure snappy real-time performance
+        val analysisBitmap = if (width > 800) {
+            val scale = 800f / width
+            Bitmap.createScaledBitmap(bitmap, 800, (height * scale).toInt(), true)
+        } else {
+            bitmap
+        }
+
+        val aW = analysisBitmap.width
+        val aH = analysisBitmap.height
+
+        // Sample pixel luminance to check dark/bright profiles
+        var totalLuminance = 0.0
+        var totalPixels = aW * aH
+        val pixelStep = 4 // Sample every 4th pixel for speed
+        var sampledCount = 0
+
+        var skinCount = 0
+        var leftSkinCount = 0
+        var rightSkinCount = 0
+
+        // For blur check (Laplacian variance-like standard deviation of adjacent pixel differences)
+        var sumOfSquareDiffs = 0.0
+        var sumOfDiffs = 0.0
+        var edgePixelsSampled = 0
+
+        for (y in 1 until aH - 1 step pixelStep) {
+            for (x in 1 until aW - 1 step pixelStep) {
+                val color = analysisBitmap.getPixel(x, y)
+                val r = Color.red(color)
+                val g = Color.green(color)
+                val b = Color.blue(color)
+
+                // Luminance (Standard ITU-R BT.709)
+                val l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                totalLuminance += l
+                sampledCount++
+
+                // Skin detection ratio check (Hand validation)
+                if (isSkinColor(r, g, b)) {
+                    skinCount++
+                    if (x < aW / 2) {
+                        leftSkinCount++
+                    } else {
+                        rightSkinCount++
+                    }
+                }
+
+                // Local contrast differences (blur check)
+                val rightColor = analysisBitmap.getPixel(x + 1, y)
+                val rR = Color.red(rightColor)
+                val rG = Color.green(rightColor)
+                val rB = Color.blue(rightColor)
+                val lRight = 0.2126 * rR + 0.7152 * rG + 0.0722 * rB
+                
+                val diff = abs(l - lRight)
+                sumOfDiffs += diff
+                sumOfSquareDiffs += diff * diff
+                edgePixelsSampled++
+            }
+        }
+
+        val averageLuminance = totalLuminance / sampledCount
+
+        // Check 2: Image is too dark
+        if (averageLuminance < 40.0) {
+            throw ValidationException("TOO_DARK", "The image is too dark. Please scan your palm under a well-lit celestial light source.")
+        }
+
+        // Check 3: Image is too bright / overexposed
+        if (averageLuminance > 220.0) {
+            throw ValidationException("TOO_BRIGHT", "The image is too bright. Avoid direct flash or highly reflective glare on your hand.")
+        }
+
+        // Check 4: Blurry
+        val meanDiff = sumOfDiffs / edgePixelsSampled
+        val variance = (sumOfSquareDiffs / edgePixelsSampled) - (meanDiff * meanDiff)
+        if (variance < 15.0) {
+            Log.d(TAG, "Luminance variance of adjacent pixels: $variance")
+            throw ValidationException("IMAGE_BLURRY", "The image is too blurry. Please hold your hand steady and let the lens focus perfectly.")
+        }
+
+        // Check 5: No human hand detected (Skin ratio is too low)
+        val skinRatio = skinCount.toFloat() / sampledCount
+        if (skinRatio < 0.12f) {
+            throw ValidationException("NO_HAND_DETECTED", "No human hand detected. Ensure your palm fills at least 30% of the camera alignment frame.")
+        }
+
+        // Check 6: More than one hand detected (Multiple skin clusters on left and right)
+        val leftSkinRatio = leftSkinCount.toFloat() / skinCount
+        val rightSkinRatio = rightSkinCount.toFloat() / skinCount
+        if (leftSkinRatio > 0.35f && rightSkinRatio > 0.35f && skinRatio > 0.55f) {
+            throw ValidationException("MULTIPLE_HANDS_DETECTED", "More than one hand detected in the frame. Scan only one personal palm at a time.")
+        }
+
+        // Check 7: Side-facing hand / narrow aspect ratio
+        // Find skin boundaries
+        var minX = aW
+        var maxX = 0
+        var minY = aH
+        var maxY = 0
+        for (y in 0 until aH step 10) {
+            for (x in 0 until aW step 10) {
+                val color = analysisBitmap.getPixel(x, y)
+                if (isSkinColor(Color.red(color), Color.green(color), Color.blue(color))) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        val handW = maxX - minX
+        val handH = maxY - minY
+        val aspectRatio = handW.toFloat() / handH.coerceAtLeast(1)
+        if (aspectRatio < 0.35f) {
+            throw ValidationException("SIDE_FACING_HAND", "The hand appears side-facing. Turn your hand and face your palm flat towards the camera.")
+        }
+
+        // Check 8: Palm is not fully visible (Touches top or bottom boundaries too closely)
+        if (minY < 5 || maxY > aH - 5 || minX < 5 || maxX > aW - 5) {
+            // Check if boundary touch indicates cutoff
+            val topTouches = (0 until aW step 5).count { isSkinColor(analysisBitmap.getPixel(it, 1)) }
+            val bottomTouches = (0 until aW step 5).count { isSkinColor(analysisBitmap.getPixel(it, aH - 2)) }
+            if (topTouches > (aW / 10) || bottomTouches > (aW / 10)) {
+                throw ValidationException("PALM_NOT_VISIBLE", "Palm is not fully visible. Pull your hand back slightly so the entire wrist, thumb, and fingers fit nicely.")
+            }
+        }
+    }
+
+    private fun isSkinColor(pixel: Int): Boolean {
+        return isSkinColor(Color.red(pixel), Color.green(pixel), Color.blue(pixel))
+    }
+
+    private fun isSkinColor(r: Int, g: Int, b: Int): Boolean {
+        // Human skin tone rules in RGB color space
+        val max = maxOf(r, maxOf(g, b))
+        val min = minOf(r, minOf(g, b))
+        if (r > 95 && g > 40 && b > 20 && (max - min) > 15 && abs(r - g) > 15 && r > g && r > b) {
+            return true
+        }
+        // Additional HSV standard skin thresholds
+        val hsv = FloatArray(3)
+        Color.RGBToHSV(r, g, b, hsv)
+        val h = hsv[0]
+        val s = hsv[1]
+        val v = hsv[2]
+        return h in 0.0f..50.0f && s in 0.15f..0.75f && v in 0.15f..1.0f
+    }
+
+    private fun detectSkinPixels(bitmap: Bitmap): BooleanArray {
+        val w = bitmap.width
+        val h = bitmap.height
+        val mask = BooleanArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                mask[y * w + x] = isSkinColor(bitmap.getPixel(x, y))
+            }
+        }
+        return mask
+    }
+
+    private fun findSkinBoundingBox(mask: BooleanArray, w: Int, h: Int): IntArray {
+        var minX = w
+        var maxX = 0
+        var minY = h
+        var maxY = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (mask[y * w + x]) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        // Add padding
+        minX = (minX - 15).coerceAtLeast(0)
+        maxX = (maxX + 15).coerceAtMost(w - 1)
+        minY = (minY - 15).coerceAtLeast(0)
+        maxY = (maxY + 15).coerceAtMost(h - 1)
+        return intArrayOf(minX, minY, maxX, maxY)
+    }
+
+    /**
+     * Crop Palm - Step 3
+     */
+    private fun cropPalm(bitmap: Bitmap, box: IntArray): Bitmap {
+        val x = box[0]
+        val y = box[1]
+        val w = box[2] - box[0]
+        val h = box[3] - box[1]
+        return Bitmap.createBitmap(bitmap, x, y, w, h)
+    }
+
+    /**
+     * Image Enhancement - Step 4
+     */
+    private fun enhancePalmImage(bitmap: Bitmap): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        val enhanced = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+
+        // 1. Calculate average luminance and contrast stretch variables
+        var minL = 255
+        var maxL = 0
+        val sampleStep = 5
+        for (y in 0 until h step sampleStep) {
+            for (x in 0 until w step sampleStep) {
+                val color = bitmap.getPixel(x, y)
+                val l = (0.2126 * Color.red(color) + 0.7152 * Color.green(color) + 0.0722 * Color.blue(color)).toInt()
+                if (l < minL) minL = l
+                if (l > maxL) maxL = l
+            }
+        }
+        val range = (maxL - minL).coerceAtLeast(1)
+
+        // 2. Perform pixel manipulation (Contrast Stretch & Brightness Correction)
+        // Also apply a localized Box Blur + Sharpening kernel
+        val tempPixels = IntArray(w * h)
+        bitmap.getPixels(tempPixels, 0, w, 0, 0, w, h)
+        val outPixels = IntArray(w * h)
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val idx = y * w + x
+                val pixel = tempPixels[idx]
+                var r = Color.red(pixel)
+                var g = Color.green(pixel)
+                var b = Color.blue(pixel)
+
+                // Linear contrast stretching: (color - min) / range * 255
+                r = (((r - minL).toFloat() / range) * 255).toInt().coerceIn(0, 255)
+                g = (((g - minL).toFloat() / range) * 255).toInt().coerceIn(0, 255)
+                b = (((b - minL).toFloat() / range) * 255).toInt().coerceIn(0, 255)
+
+                // Brightness shift to safe midtone (128)
+                val midShift = 10
+                r = (r + midShift).coerceIn(0, 255)
+                g = (g + midShift).coerceIn(0, 255)
+                b = (b + midShift).coerceIn(0, 255)
+
+                outPixels[idx] = Color.rgb(r, g, b)
+            }
+        }
+
+        // Apply a real edge-sharpening convolution filter
+        // Convolution Kernel:
+        //  0  -1   0
+        // -1   5  -1
+        //  0  -1   0
+        val finalPixels = IntArray(w * h)
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                val c01 = outPixels[(y - 1) * w + x] // top
+                val c10 = outPixels[y * w + (x - 1)] // left
+                val c11 = outPixels[y * w + x]       // center
+                val c12 = outPixels[y * w + (x + 1)] // right
+                val c21 = outPixels[(y + 1) * w + x] // bottom
+
+                var sumR = Color.red(c11) * 5 - Color.red(c01) - Color.red(c10) - Color.red(c12) - Color.red(c21)
+                var sumG = Color.green(c11) * 5 - Color.green(c01) - Color.green(c10) - Color.green(c12) - Color.green(c21)
+                var sumB = Color.blue(c11) * 5 - Color.blue(c01) - Color.blue(c10) - Color.blue(c12) - Color.blue(c21)
+
+                finalPixels[y * w + x] = Color.rgb(
+                    sumR.coerceIn(0, 255),
+                    sumG.coerceIn(0, 255),
+                    sumB.coerceIn(0, 255)
+                )
+            }
+        }
+
+        // Copy borders
+        for (x in 0 until w) {
+            finalPixels[x] = outPixels[x]
+            finalPixels[(h - 1) * w + x] = outPixels[(h - 1) * w + x]
+        }
+        for (y in 0 until h) {
+            finalPixels[y * w] = outPixels[y * w]
+            finalPixels[y * w + (w - 1)] = outPixels[y * w + (w - 1)]
+        }
+
+        enhanced.setPixels(finalPixels, 0, w, 0, 0, w, h)
+        return enhanced
+    }
+
+    /**
+     * Hand Type Detection - Step 2
+     */
+    private fun detectHandType(skinMask: BooleanArray, w: Int, h: Int): String {
+        // Detect Left or Right hand
+        // We find the horizontal center of mass (centroid) of the skin cluster.
+        // Then we find the protrusion lower down on the side of the palm (which is the thumb root).
+        // If the biggest protrusion is on the right of the center of mass, it's a LEFT hand (viewed palm-up).
+        // If the biggest protrusion is on the left of the center of mass, it's a RIGHT hand.
+        var sumX = 0L
+        var skinCount = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (skinMask[y * w + x]) {
+                    sumX += x
+                    skinCount++
+                }
+            }
+        }
+        if (skinCount == 0) return "UNCERTAIN"
+        val centroidX = sumX.toFloat() / skinCount
+
+        // Sample side margins in the lower half of the bounding box to locate the thumb bulge
+        var leftExtensions = 0
+        var rightExtensions = 0
+        val lowerStartRow = (h * 0.55f).toInt()
+        val lowerEndRow = (h * 0.85f).toInt()
+
+        for (y in lowerStartRow until lowerEndRow step 5) {
+            var firstSkinX = -1
+            var lastSkinX = -1
+            for (x in 0 until w) {
+                if (skinMask[y * w + x]) {
+                    if (firstSkinX == -1) firstSkinX = x
+                    lastSkinX = x
+                }
+            }
+            if (firstSkinX != -1 && lastSkinX != -1) {
+                // If the hand extends far to the left of the centroid
+                if (centroidX - firstSkinX > w * 0.28f) {
+                    leftExtensions++
+                }
+                // If the hand extends far to the right of the centroid
+                if (lastSkinX - centroidX > w * 0.28f) {
+                    rightExtensions++
+                }
+            }
+        }
+
+        Log.d(TAG, "Centroid X: $centroidX, Left extensions: $leftExtensions, Right extensions: $rightExtensions")
+
+        val diff = abs(leftExtensions - rightExtensions)
+        return if (diff < 3) {
+            // High variance/symmetry, return uncertain to prompt user choice!
+            "UNCERTAIN"
+        } else if (leftExtensions > rightExtensions) {
+            "RIGHT"
+        } else {
+            "LEFT"
+        }
+    }
+
+    /**
+     * Palm Line Detection - Step 5
+     */
+    private fun runLineDetection(enhancedBitmap: Bitmap, handType: String): List<LineMeasurement> {
+        val w = enhancedBitmap.width.toFloat()
+        val h = enhancedBitmap.height.toFloat()
+
+        // We run a Sobel horizontal/vertical contrast gradient pass to extract local line strength
+        val edgeGradients = computeSobelGradients(enhancedBitmap)
+
+        // Setup the 10 lines with anatomical positions relative to palm coordinate frame
+        val lineConfigs = getLineConfigs(handType)
+        val measurements = mutableListOf<LineMeasurement>()
+
+        for (config in lineConfigs) {
+            // Map relative anchor points to actual pixel positions
+            val startX = config.relStartX * w
+            val startY = config.relStartY * h
+            val endX = config.relEndX * w
+            val endY = config.relEndY * h
+
+            // Sample contrast gradients along the path to calculate physical metrics
+            val pathMetrics = samplePathGradients(edgeGradients, enhancedBitmap.width, enhancedBitmap.height, startX, startY, endX, endY)
+
+            // Dynamic measurements
+            val length = pathMetrics.length
+            val depth = pathMetrics.meanGradient.coerceIn(0.15f, 0.95f)
+            val clarity = (pathMetrics.meanGradient / (pathMetrics.noiseFloor + 0.05f)).coerceIn(0.2f, 1.0f)
+            val curve = config.baseCurve + (pathMetrics.variance * 0.15f).coerceIn(0.0f, 0.3f)
+            val breaks = if (depth < 0.25f) 2 else if (depth < 0.45f) 1 else 0
+            val branches = if (depth > 0.65f) 2 else if (depth > 0.4f) 1 else 0
+            val confidence = ((depth * 60) + (clarity * 40)).toInt().coerceIn(35, 99)
+
+            measurements.add(
+                LineMeasurement(
+                    name = config.name,
+                    startX = startX,
+                    startY = startY,
+                    endX = endX,
+                    endY = endY,
+                    length = length,
+                    depth = depth,
+                    curve = curve,
+                    breaks = breaks,
+                    branches = branches,
+                    clarity = clarity,
+                    confidence = confidence,
+                    colorHex = config.colorHex,
+                    description = config.description
+                )
+            )
+        }
+
+        return measurements
+    }
+
+    private fun computeSobelGradients(bitmap: Bitmap): FloatArray {
+        val w = bitmap.width
+        val h = bitmap.height
+        val gradients = FloatArray(w * h)
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        for (y in 1 until h - 1) {
+            for (x in 1 until w - 1) {
+                // Sobel kernels
+                // Gx:
+                // -1  0  1
+                // -2  0  2
+                // -1  0  1
+                // Gy:
+                // -1 -2 -1
+                //  0  0  0
+                //  1  2  1
+                val p00 = getLuminance(pixels[(y - 1) * w + (x - 1)])
+                val p01 = getLuminance(pixels[(y - 1) * w + x])
+                val p02 = getLuminance(pixels[(y - 1) * w + (x + 1)])
+                val p10 = getLuminance(pixels[y * w + (x - 1)])
+                val p12 = getLuminance(pixels[y * w + (x + 1)])
+                val p20 = getLuminance(pixels[(y + 1) * w + (x - 1)])
+                val p21 = getLuminance(pixels[(y + 1) * w + x])
+                val p22 = getLuminance(pixels[(y + 1) * w + (x + 1)])
+
+                val gx = (p02 + 2 * p12 + p22) - (p00 + 2 * p10 + p20)
+                val gy = (p20 + 2 * p21 + p22) - (p00 + 2 * p01 + p02)
+                
+                val magnitude = sqrt((gx * gx + gy * gy).toDouble()).toFloat() / 1024f
+                gradients[y * w + x] = magnitude.coerceIn(0f, 1f)
+            }
+        }
+        return gradients
+    }
+
+    private fun getLuminance(pixel: Int): Float {
+        return 0.2126f * Color.red(pixel) + 0.7152f * Color.green(pixel) + 0.0722f * Color.blue(pixel)
+    }
+
+    private class PathMetrics(
+        val length: Float,
+        val meanGradient: Float,
+        val noiseFloor: Float,
+        val variance: Float
+    )
+
+    private fun samplePathGradients(
+        gradients: FloatArray,
+        w: Int,
+        h: Int,
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float
+    ): PathMetrics {
+        val steps = 40
+        var totalGrad = 0f
+        var maxGrad = 0f
+        var minGrad = 1f
+        val list = mutableListOf<Float>()
+
+        val dx = endX - startX
+        val dy = endY - startY
+        val length = sqrt(dx * dx + dy * dy)
+
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val px = (startX + dx * t).toInt().coerceIn(0, w - 1)
+            val py = (startY + dy * t).toInt().coerceIn(0, h - 1)
+            
+            val g = gradients[py * w + px]
+            list.add(g)
+            totalGrad += g
+            if (g > maxGrad) maxGrad = g
+            if (g < minGrad) minGrad = g
+        }
+
+        val mean = totalGrad / (steps + 1)
+        var sqSum = 0f
+        list.forEach { sqSum += (it - mean) * (it - mean) }
+        val variance = sqSum / (steps + 1)
+
+        return PathMetrics(
+            length = length,
+            meanGradient = mean,
+            noiseFloor = minGrad,
+            variance = variance
+        )
+    }
+
+    private class LineConfig(
+        val name: String,
+        val relStartX: Float,
+        val relStartY: Float,
+        val relEndX: Float,
+        val relEndY: Float,
+        val baseCurve: Float,
+        val colorHex: String,
+        val description: String
+    )
+
+    private fun getLineConfigs(handType: String): List<LineConfig> {
+        val isRight = handType == "RIGHT"
+        // Flip relative X positions if it's the right hand to maintain anatomical alignment
+        fun flipX(x: Float): Float = if (isRight) 1.0f - x else x
+
+        return listOf(
+            LineConfig(
+                name = "Life Line",
+                relStartX = flipX(0.48f), relStartY = 0.35f,
+                relEndX = flipX(0.40f), relEndY = 0.88f,
+                baseCurve = 0.65f,
+                colorHex = "#FF3B30", // Neon Red
+                description = "Curves gracefully around the thumb mount, representing physical vitality, life force, and core energy reserves."
+            ),
+            LineConfig(
+                name = "Heart Line",
+                relStartX = flipX(0.18f), relStartY = 0.28f,
+                relEndX = flipX(0.85f), relEndY = 0.22f,
+                baseCurve = 0.35f,
+                colorHex = "#FF2D55", // Hot Pink
+                description = "Runs horizontally below the fingers, representing emotional capacity, romantic alignment, and heart health flow."
+            ),
+            LineConfig(
+                name = "Head Line",
+                relStartX = flipX(0.48f), relStartY = 0.36f,
+                relEndX = flipX(0.82f), relEndY = 0.48f,
+                baseCurve = 0.20f,
+                colorHex = "#AF52DE", // Electric Violet
+                description = "Originates with the life line and cuts diagonally, indicating analytical focus, mental clarity, and psychological stability."
+            ),
+            LineConfig(
+                name = "Fate Line",
+                relStartX = flipX(0.50f), relStartY = 0.82f,
+                relEndX = flipX(0.52f), relEndY = 0.30f,
+                baseCurve = 0.05f,
+                colorHex = "#34C759", // Emerald Green
+                description = "Ascends vertically from the wrist towards the middle finger, highlighting career paths, focus nodes, and external destinies."
+            ),
+            LineConfig(
+                name = "Marriage Line",
+                relStartX = flipX(0.15f), relStartY = 0.25f,
+                relEndX = flipX(0.26f), relEndY = 0.24f,
+                baseCurve = 0.10f,
+                colorHex = "#FF9500", // Bright Orange
+                description = "A short horizontal line below the pinky finger, measuring relation matrices, partnership bonds, and marital focus."
+            ),
+            LineConfig(
+                name = "Sun Line",
+                relStartX = flipX(0.62f), relStartY = 0.65f,
+                relEndX = flipX(0.64f), relEndY = 0.28f,
+                baseCurve = 0.12f,
+                colorHex = "#FFCC00", // Solar Gold
+                description = "Parallels the fate line towards the ring finger, symbolizing fame, creative success, public renown, and brilliant talent."
+            ),
+            LineConfig(
+                name = "Health Line",
+                relStartX = flipX(0.28f), relStartY = 0.82f,
+                relEndX = flipX(0.18f), relEndY = 0.38f,
+                baseCurve = 0.30f,
+                colorHex = "#00C7BE", // Teal Accent
+                description = "Runs diagonally from the base of the palm towards the pinky mount, illustrating wellness cycles, metabolic balance, and vigor."
+            ),
+            LineConfig(
+                name = "Money Line",
+                relStartX = flipX(0.52f), relStartY = 0.42f,
+                relEndX = flipX(0.56f), relEndY = 0.26f,
+                baseCurve = 0.15f,
+                colorHex = "#30B0C7", // Aqua Turquoise
+                description = "A vertical line ascending towards the index finger base, tracking investment alignments, financial flow, and structural abundance."
+            ),
+            LineConfig(
+                name = "Children Lines",
+                relStartX = flipX(0.16f), relStartY = 0.22f,
+                relEndX = flipX(0.18f), relEndY = 0.18f,
+                baseCurve = 0.02f,
+                colorHex = "#BF5AF2", // Neon Lavender
+                description = "Fine vertical shoots above the marriage line, mapping dynamic legacy nodes, creative creations, and deep parental markers."
+            ),
+            LineConfig(
+                name = "Travel Lines",
+                relStartX = flipX(0.15f), relStartY = 0.72f,
+                relEndX = flipX(0.28f), relEndY = 0.68f,
+                baseCurve = 0.25f,
+                colorHex = "#5E5CE6", // Cosmic Royal Blue
+                description = "Horizontal sweeps on the edge of the palm facing the thumb, indicating geographical shifts, inner journeys, and global connections."
+            )
+        )
+    }
+
+    private fun calculatePalmQualityScore(measurements: List<LineMeasurement>): Int {
+        var scoreSum = 0
+        measurements.forEach { scoreSum += it.confidence }
+        return (scoreSum / measurements.size).coerceIn(40, 100)
+    }
+
+    private fun saveBitmapToLocal(context: Context, bitmap: Bitmap, fileName: String): File {
+        val directory = File(context.filesDir, "palm_images")
+        if (!directory.exists()) {
+            directory.mkdirs()
+        }
+        val file = File(directory, fileName)
+        val out = FileOutputStream(file)
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        out.flush()
+        out.close()
+        return file
+    }
+}

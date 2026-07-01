@@ -1,0 +1,758 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import coil.compose.AsyncImage
+import com.example.audio.CosmicAmbientPlayer
+import com.example.navigation.Screen
+import com.example.ui.components.BentoCard
+import com.example.ui.components.CosmicAppBar
+import com.example.ui.components.CosmicBackground
+import com.example.ui.components.CosmicBottomNav
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+fun HomeView(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val isSoundEnabled by viewModel.isSoundEnabled.collectAsState()
+    val scans by viewModel.scanHistory.collectAsState()
+    val favorites = remember(scans) { scans.filter { it.isFavorite } }
+    val recentScans = remember(scans) { scans.take(3) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Background Audio Lifecycle and sound preference handler
+    DisposableEffect(lifecycleOwner, isSoundEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (isSoundEnabled) {
+                    CosmicAmbientPlayer.start()
+                }
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+                CosmicAmbientPlayer.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && isSoundEnabled) {
+            CosmicAmbientPlayer.start()
+        }
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            CosmicAmbientPlayer.stop()
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.triggerScan(uri.toString())
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            CosmicAppBar(
+                title = "Palm Vision AI",
+                actions = {
+                    IconButton(onClick = { viewModel.setSoundEnabled(!isSoundEnabled) }) {
+                        Icon(
+                            imageVector = if (isSoundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                            contentDescription = if (isSoundEnabled) "Sound On" else "Sound Off",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = { CosmicBottomNav(Screen.HOME) { viewModel.navigateTo(it) } }
+    ) { innerPadding ->
+        CosmicBackground {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val colorPrimary = MaterialTheme.colorScheme.primary
+                val colorSecondary = MaterialTheme.colorScheme.secondary
+                val colorTertiary = MaterialTheme.colorScheme.tertiary
+                val validationError by viewModel.imageValidationError.collectAsState()
+
+                if (validationError != null) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 16.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Validation Error",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "ALIGNMENT ERROR",
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    letterSpacing = 1.sp
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = validationError ?: "",
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Outer scanner container scaled proportionally
+                Box(
+                    modifier = Modifier
+                        .size(320.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val infiniteTransition = rememberInfiniteTransition(label = "cosmic_scanner_anims")
+
+                    // 1. Rotation angle for outer holographic circle
+                    val angleOuter by infiniteTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(18000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "angle_outer"
+                    )
+
+                    // 2. Rotation angle for inner holographic circle
+                    val angleInner by infiniteTransition.animateFloat(
+                        initialValue = 360f,
+                        targetValue = 0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(12000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "angle_inner"
+                    )
+
+                    // 3. Gentle breathing scale animation for the Aura & Palm image (scale up and down slowly)
+                    val scale by infiniteTransition.animateFloat(
+                        initialValue = 0.95f,
+                        targetValue = 1.05f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(4000, easing = EaseInOutSine),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "palm_breathing"
+                    )
+
+                    // 4. Floating value for sequential palm line glow
+                    val timeSecs by infiniteTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 8f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(8000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "time_secs"
+                    )
+
+                    // 5. Vertical scan laser animation offset
+                    val laserY by infiniteTransition.animateFloat(
+                        initialValue = -135f,
+                        targetValue = 135f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(2800, easing = EaseInOutSine),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "laser_y"
+                    )
+
+                // Draw soft golden aura that grows & shrinks with breathing scale
+                Box(
+                    modifier = Modifier
+                        .size(310.dp)
+                        .scale(scale)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    colorPrimary.copy(alpha = 0.28f),
+                                    colorPrimary.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+
+                // Drawing concentric holographic scanner rings and static pulsing corner brackets
+                Canvas(modifier = Modifier.size(320.dp)) {
+                    val widthPx = size.width
+                    val heightPx = size.height
+
+                    // Outer ring rotating clockwise
+                    rotate(angleOuter) {
+                        drawCircle(
+                            color = colorTertiary.copy(alpha = 0.35f),
+                            radius = 150.dp.toPx(),
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 18f), 0f)
+                            )
+                        )
+                        // Decorative ticks around the outer ring
+                        for (a in 0 until 360 step 30) {
+                            val rad = Math.toRadians(a.toDouble())
+                            val x1 = (center.x + cos(rad) * 145.dp.toPx()).toFloat()
+                            val y1 = (center.y + sin(rad) * 145.dp.toPx()).toFloat()
+                            val x2 = (center.x + cos(rad) * 153.dp.toPx()).toFloat()
+                            val y2 = (center.y + sin(rad) * 153.dp.toPx()).toFloat()
+                            drawLine(
+                                color = colorTertiary.copy(alpha = 0.45f),
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = 1.5.dp.toPx()
+                            )
+                        }
+                    }
+
+                    // Inner ring rotating counter-clockwise
+                    rotate(angleInner) {
+                        drawCircle(
+                            color = colorSecondary.copy(alpha = 0.4f),
+                            radius = 132.dp.toPx(),
+                            style = Stroke(
+                                width = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(50f, 15f, 15f, 15f), 0f)
+                            )
+                        )
+                    }
+
+                    // Static corner scan brackets
+                    val bracketSize = 25.dp.toPx()
+                    val margin = 10.dp.toPx()
+
+                    // Top-Left Bracket
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(margin, margin + bracketSize)
+                            lineTo(margin, margin)
+                            lineTo(margin + bracketSize, margin)
+                        },
+                        color = colorPrimary.copy(alpha = 0.85f),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Top-Right Bracket
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(widthPx - margin - bracketSize, margin)
+                            lineTo(widthPx - margin, margin)
+                            lineTo(widthPx - margin, margin + bracketSize)
+                        },
+                        color = colorPrimary.copy(alpha = 0.85f),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Bottom-Left Bracket
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(margin, heightPx - margin - bracketSize)
+                            lineTo(margin, heightPx - margin)
+                            lineTo(margin + bracketSize, heightPx - margin)
+                        },
+                        color = colorPrimary.copy(alpha = 0.85f),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    // Bottom-Right Bracket
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(widthPx - margin - bracketSize, heightPx - margin)
+                            lineTo(widthPx - margin, heightPx - margin)
+                            lineTo(widthPx - margin, heightPx - margin - bracketSize)
+                        },
+                        color = colorPrimary.copy(alpha = 0.85f),
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // Enlarge the main palm image by ~25%, centered and with breathing scale
+                AsyncImage(
+                    model = "https://lh3.googleusercontent.com/aida-public/AB6AXuAKAATCiGNqbr_8fw-7wMEwDQQfTGE0bYV6oyBKPYPQ-5euPSrc0YZ-1I1e3_5PlIcHBVjbokJqESy1CtMtp6g9aetDJff9RzMU24gRX43PcbRqiPh1B9Epc4U7yQNHVkruVGHiUeay4XuoT20wz3d_r1_XHYIubglJ85reF76ViQ-8ayYqcIkVDW0j4PBYIC-cVZhBIvYIjgqkoRt3R2M6YPj9xMgID438Toq3yT90IqKPkoS7NpFlwZl45T5Z_9Y1uGUgeKEhsuA",
+                    contentDescription = "Enlarged Cosmic Scanner Palm",
+                    modifier = Modifier
+                        .size(240.dp)
+                        .scale(scale),
+                    contentScale = ContentScale.Fit
+                )
+
+                // Draw sequentially glowing lines continuously matching the palm layout
+                Canvas(
+                    modifier = Modifier
+                        .size(240.dp)
+                        .scale(scale)
+                ) {
+                    val w = size.width
+                    val h = size.height
+
+                    // Life Line path (Loops around the thumb ball on left side of standard hand vector)
+                    val lifePath = Path().apply {
+                        moveTo(w * 0.44f, h * 0.42f)
+                        quadraticTo(w * 0.35f, h * 0.60f, w * 0.45f, h * 0.80f)
+                    }
+
+                    // Head Line path (Runs diagonally across the mid section)
+                    val headPath = Path().apply {
+                        moveTo(w * 0.44f, h * 0.42f)
+                        quadraticTo(w * 0.58f, h * 0.52f, w * 0.76f, h * 0.55f)
+                    }
+
+                    // Heart Line path (Horizontal curve near the top fingers)
+                    val heartPath = Path().apply {
+                        moveTo(w * 0.74f, h * 0.40f)
+                        quadraticTo(w * 0.56f, h * 0.35f, w * 0.42f, h * 0.38f)
+                    }
+
+                    // Fate Line path (Vertical alignment bottom-center to center)
+                    val fatePath = Path().apply {
+                        moveTo(w * 0.54f, h * 0.82f)
+                        quadraticTo(w * 0.53f, h * 0.60f, w * 0.52f, h * 0.40f)
+                    }
+
+                    // Map continuous time to sequential glowing alphas
+                    val lifeAlpha = if (timeSecs >= 0f && timeSecs <= 3f) {
+                        sin((timeSecs / 3.0) * Math.PI).toFloat()
+                    } else 0f
+
+                    val headAlpha = if (timeSecs >= 2f && timeSecs <= 5f) {
+                        sin(((timeSecs - 2f) / 3.0) * Math.PI).toFloat()
+                    } else 0f
+
+                    val heartAlpha = if (timeSecs >= 4f && timeSecs <= 7f) {
+                        sin(((timeSecs - 4f) / 3.0) * Math.PI).toFloat()
+                    } else 0f
+
+                    val fateAlpha = if (timeSecs >= 6f && timeSecs <= 8f || timeSecs <= 1f) {
+                        val t = if (timeSecs > 5f) timeSecs - 6f else timeSecs + 2f
+                        sin((t / 3.0) * Math.PI).toFloat()
+                    } else 0f
+
+                    // Helper function to draw glowing line
+                    fun drawGlowLine(path: Path, alpha: Float) {
+                        if (alpha <= 0.01f) return
+                        // Subtle background bloom glow
+                        drawPath(
+                            path = path,
+                            color = colorPrimary.copy(alpha = alpha * 0.42f),
+                            style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        // Intense white-gold inner laser core
+                        drawPath(
+                            path = path,
+                            color = Color.White.copy(alpha = alpha * 0.95f),
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    drawGlowLine(lifePath, lifeAlpha)
+                    drawGlowLine(headPath, headAlpha)
+                    drawGlowLine(heartPath, heartAlpha)
+                    drawGlowLine(fatePath, fateAlpha)
+                }
+
+                // Futuristic scanning laser trailing beam
+                Box(
+                    modifier = Modifier
+                        .width(260.dp)
+                        .height(28.dp)
+                        .offset(y = laserY.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        colorPrimary.copy(alpha = 0.22f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color.Transparent, colorPrimary, Color.White, colorPrimary, Color.Transparent)
+                                )
+                            )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Awaiting palm input...",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = colorTertiary,
+                letterSpacing = 2.sp,
+                modifier = Modifier.alpha(0.8f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+                // Primary Actions
+                Button(
+                    onClick = {
+                        photoPickerLauncher.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.UploadFile,
+                        contentDescription = "Upload"
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("UPLOAD PALM PHOTO", fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = { viewModel.triggerScan(null) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.tertiary)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Flare,
+                        contentDescription = "Scan Demo"
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("SCAN MOCKUP PALM", fontWeight = FontWeight.Bold)
+                }
+
+                // Stats Dashboard Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("TOTAL SCANS", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("${scans.size}", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("CORE SCORE", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(if (scans.isNotEmpty()) "${scans.first().score}%" else "--", fontSize = 20.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("FAVORITES", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text("${favorites.size}", fontSize = 20.sp, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Bento Quick Access
+                Text(
+                    text = "COSMIC DEPARTMENTS",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Start),
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BentoCard(
+                        title = "LIFE",
+                        subtitle = "Destiny path",
+                        icon = Icons.Default.AutoAwesome,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        viewModel.triggerScan(null, "Life")
+                    }
+                    BentoCard(
+                        title = "CAREER",
+                        subtitle = "Success map",
+                        icon = Icons.Default.WorkHistory,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        viewModel.triggerScan(null, "Career")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BentoCard(
+                        title = "LOVE",
+                        subtitle = "Soul energy",
+                        icon = Icons.Default.Favorite,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        viewModel.triggerScan(null, "Love")
+                    }
+                    BentoCard(
+                        title = "HEALTH",
+                        subtitle = "Vitality flow",
+                        icon = Icons.Default.FitnessCenter,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        viewModel.triggerScan(null, "Health")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // RECENT SCANS
+                if (recentScans.isNotEmpty()) {
+                    Text(
+                        text = "RECENT JOURNEYS",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Start),
+                        letterSpacing = 1.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    recentScans.forEach { scan ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clickable { viewModel.viewReport(scan) },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(imageVector = Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(scan.title, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(scan.category.uppercase(), color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${scan.score}% Match", color = MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                // FAVORITES PREVIEW
+                if (favorites.isNotEmpty()) {
+                    Text(
+                        text = "STARRED INSIGHTS",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Start),
+                        letterSpacing = 1.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(favorites.size) { index ->
+                            val scan = favorites[index]
+                            Card(
+                                modifier = Modifier
+                                    .width(180.dp)
+                                    .clickable { viewModel.viewReport(scan) },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                        Text(scan.category.uppercase(), color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(scan.title, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("Match Index: ${scan.score}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                // PREMIUM FEATURES DISPLAY
+                Text(
+                    text = "PREMIUM SAGELY ENHANCEMENTS",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Start),
+                    letterSpacing = 1.sp
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text("SAGELY PREMIUM UNLOCKED", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            "Your cosmic search is fully supported. Enjoy full neural report exports, direct HTML/PDF summaries, custom color mappings, star charts, and unlimited oracle scans.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+}

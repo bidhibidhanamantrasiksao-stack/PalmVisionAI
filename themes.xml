@@ -1,0 +1,32 @@
+package com.example.data.model
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "palm_scans")
+data class PalmScan(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val title: String,
+    val score: Int,
+    val category: String,
+    val imageUrl: String? = null,
+    val lifeReading: String,
+    val careerReading: String,
+    val loveReading: String,
+    val healthReading: String,
+    val mantra: String,
+    val puja: String,
+    val luckyColor: String,
+    val luckyNumber: String,
+    val luckyGem: String,
+    val warningSigns: String,
+    val sageAdvice: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val handType: String? = null,
+    val palmQualityScore: Int? = null,
+    val lineAnalysisJson: String? = null,
+    val croppedImagePath: String? = null,
+    val enhancedImagePath: String? = null,
+    val isFavorite: Boolean = false,
+    val userId: String? = null
+)

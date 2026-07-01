@@ -1,0 +1,569 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.navigation.Screen
+import com.example.ui.components.*
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+import java.util.Calendar
+import java.util.Random
+
+@Composable
+fun DailyCosmicView(viewModel: MainViewModel) {
+    // Generate seeded daily reading so it stays consistent for the exact same day
+    val calendar = Calendar.getInstance()
+    val dayOfYear = calendar.get(Calendar.DAY_OF_YEAR)
+    val year = calendar.get(Calendar.YEAR)
+    val seed = (dayOfYear + year * 365).toLong()
+    val random = remember(seed) { Random(seed) }
+
+    // Read deterministic variables from daily seed
+    val energyScore = remember { random.nextInt(21) + 80 } // 80 - 100
+    val positiveRatio = remember { random.nextInt(15) + 75 } // 75 - 90
+    val negativeRatio = 100 - positiveRatio
+
+    val fortunes = listOf(
+        "A sudden celestial alignment opens doors to hidden talents today. Believe in your cosmic purpose.",
+        "Jupiter's glow shines bright upon your fortune mount. Financial ease and unexpected wisdom await.",
+        "Your aura is highly magnetic today. Speak your heart, for the universe is listening and aligning.",
+        "Mercury in retro-harmony brings deep clarity to old queries. Today, you receive the answers.",
+        "A golden spark of creativity is ignited today. Action on your inner thoughts yields great spiritual harvest."
+    )
+    val selectedFortune = remember { fortunes[random.nextInt(fortunes.size)] }
+
+    val luckyColors = listOf("Celestial Indigo", "Aura Violet", "Solar Gold", "Lunar Silver", "Cosmic Emerald")
+    val luckyColor = remember { luckyColors[random.nextInt(luckyColors.size)] }
+    val luckyNumber = remember { random.nextInt(9) + 1 }
+    val luckyTime = remember { "${random.nextInt(4) + 8}:${String.format("%02d", random.nextInt(6) * 10)} AM" }
+
+    val adviceList = listOf(
+        "Prioritize silent breathing and mindful walks before initiating serious work tasks.",
+        "Avoid external disruptions; center your thoughts in creative pursuits during the solar transit.",
+        "Engage in supportive, soul-aligned conversations and welcome planetary energy shifts.",
+        "Accept and release past cycles—let go to welcome the luminous fortunes of the future.",
+        "Anchor your consciousness in peaceful meditation; high vibrations align your path today."
+    )
+    val selectedAdvice = remember { adviceList[random.nextInt(adviceList.size)] }
+
+    val spiritualMessages = listOf(
+        "Your soul is an infinite universe. Stop seeking validation from mortal fragments; trust the stars within.",
+        "Every line on your palm is a path of light. Today, the path leads to complete inner peace and grounding.",
+        "Let the silence of the cosmos heal your anxiety. You are precisely where the Divine wants you to be.",
+        "The light within you is stronger than the shadow around you. Radiate gold and ignite the world.",
+        "Patience is your sacred gateway to spiritual expansion. Align your pace with the orbits of eternity."
+    )
+    val selectedSpiritual = remember { spiritualMessages[random.nextInt(spiritualMessages.size)] }
+
+    val mantras = listOf(
+        "OM MANI PADME HUM" to "May the jewel in the lotus bloom to expand my divine intuition.",
+        "OM NAMO NARAYANAYA" to "I surrender to the supreme cosmic consciousness that guides all paths.",
+        "SO HUM" to "I am the universe; I am light, energy, and infinite potential.",
+        "OM SHANTI SHANTI SHANTI" to "Universal peace descends upon my mind, body, and immortal soul.",
+        "AUM GAM GANAPATAYE NAMAHA" to "All obstacles crumble before the force of supreme cosmic focus."
+    )
+    val (selectedMantra, mantraDesc) = remember { mantras[random.nextInt(mantras.size)] }
+
+    val recommendedPujas = listOf(
+        "Satyanarayan Puja" to "A beautiful ritual of gratitude and truth. Perform with flowers to welcome Jupiter's grace.",
+        "Maha Mrityunjaya practice" to "A deep meditation focused on the eternal, life-giving Shiva force. Stabilizes health.",
+        "Ganesha Archana" to "A quick offering of sweet rice and incense to clear physical and mental blocks.",
+        "Laxmi Narayana Havan" to "A visualization of gold and purple light to attract spiritual and material abundance.",
+        "Surya Namaskar Sadhana" to "A continuous series of sun-facing postures and chants for total vitality."
+    )
+    val (selectedPuja, pujaDesc) = remember { recommendedPujas[random.nextInt(recommendedPujas.size)] }
+
+    val moonPhases = listOf(
+        "Waxing Gibbous (92% Illumination)" to "A powerful time for manifestation and final preparations before the full moon harvest.",
+        "Full Moon (100% Illumination)" to "The pinnacle of lunar cosmic flow. Extremely high psychic energy; anchor yourself.",
+        "Waning Crescent (18% Illumination)" to "A sacred, reflective phase. Perfect for purification, letting go, and deep meditation.",
+        "New Moon (0% Illumination)" to "A completely fresh slate. Plant spiritual intentions and begin new orbital projects.",
+        "First Quarter (50% Illumination)" to "A phase of balance and determination. Act decisively on intuitive guidance."
+    )
+    val (moonPhaseTitle, moonPhaseDesc) = remember { moonPhases[random.nextInt(moonPhases.size)] }
+
+    val planetaryInfluences = listOf(
+        "Venus Trine Neptune" to "Unleashes an ocean of creative inspiration, artistic expansion, and profound romantic harmony.",
+        "Jupiter conjunct Moon" to "A magnificent, high-vibrational alignment bringing boundless optimism and protective celestial luck.",
+        "Mercury enters Retrograde" to "A cosmic pause. Good for reviewing past plans and meditating, but double-check your texts.",
+        "Saturn Sextile Uranus" to "Allows structured stability to merge perfectly with progressive, sudden life changes.",
+        "Mars enters Leo" to "Ignites powerful ambition, supreme self-confidence, and a passion to lead creative pursuits."
+    )
+    val (planetInfluenceTitle, planetInfluenceDesc) = remember { planetaryInfluences[random.nextInt(planetaryInfluences.size)] }
+
+    Scaffold(
+        topBar = { CosmicAppBar("Daily Cosmic Guidance", onBack = { viewModel.navigateTo(Screen.HOME) }) },
+        bottomBar = { CosmicBottomNav(Screen.DAILY_COSMIC) { viewModel.navigateTo(it) } }
+    ) { innerPadding ->
+        CosmicBackground {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Header Banner Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        ) {
+                            AsyncImage(
+                                model = "https://lh3.googleusercontent.com/aida-public/AB6AXuDD5TMCWGthyxEbOhVFPhHgGUwaG4Kv5LikSxrrtYwvvO0FNGyZjc3v8jP0qWbLJCZakhLvqXucvyhPqjnd122z5VSUa_P11dmyQUwlwmjCEHycjmqcJEWQ5g4m5TGuIwpKrSXOlQQ_GTX6HBnGSbFvS69uH1jJ3IxMfytXEPv3uZMrpohDSPjuEWeZxgChwivxbgDzUqVVTRsW92p5LVFJPu0T7Jn0S-se4I801o-5-jUtPi9_9MfiXgypnzyYXyxr6T6kVci7WA4",
+                                contentDescription = "Daily Cosmic Guidance banner",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, MaterialTheme.colorScheme.background.copy(alpha = 0.85f))
+                                        )
+                                    )
+                                )
+                            Text(
+                                text = "DAILY COSMIC ORACLE",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Serif,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 12.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "A personalized, celestial reading generated deterministically daily, mapped from your planetary orbits.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
+                }
+
+                // Energy and Light vs Shadow indicators row
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Energy Meter
+                        GlassCard(modifier = Modifier.weight(1f)) {
+                            val ringBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                            val ringColor = MaterialTheme.colorScheme.primary
+                            val onBgColor = MaterialTheme.colorScheme.onBackground
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("COSMIC ENERGY", color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(72.dp)
+                                ) {
+                                    val sweepAnim by rememberInfiniteTransition("energy_sweep").animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 360f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(4000, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "sweep"
+                                    )
+                                    Canvas(modifier = Modifier.size(64.dp)) {
+                                        drawCircle(
+                                            color = ringBgColor,
+                                            radius = size.width / 2f,
+                                            style = Stroke(width = 4.dp.toPx())
+                                        )
+                                        drawArc(
+                                            color = ringColor,
+                                            startAngle = -90f,
+                                            sweepAngle = (energyScore / 100f) * 360f,
+                                            useCenter = false,
+                                            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                                        )
+                                        rotate(sweepAnim) {
+                                            drawCircle(
+                                                color = Color.White.copy(alpha = 0.8f),
+                                                radius = 2.dp.toPx(),
+                                                center = Offset(size.width / 2f, 0f)
+                                            )
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("$energyScore%", color = onBgColor, fontSize = 16.sp, fontWeight = FontWeight.Black)
+                                        Text("VIBRANT", color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text("High Vibrational Force", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, textAlign = TextAlign.Center)
+                            }
+                        }
+
+                        // Light vs Shadow indicator
+                        GlassCard(modifier = Modifier.weight(1f)) {
+                            val activePrimary = MaterialTheme.colorScheme.primary
+                            val activeTertiary = MaterialTheme.colorScheme.tertiary
+                            val activeSecondary = MaterialTheme.colorScheme.secondary
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("LIGHT VS SHADOW", color = MaterialTheme.colorScheme.secondary, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("$positiveRatio% Light", color = activePrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("$negativeRatio% Shadow", color = activeSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f))
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .weight(positiveRatio.toFloat())
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            listOf(activePrimary, activeTertiary)
+                                                        )
+                                                    )
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .weight(negativeRatio.toFloat())
+                                                    .background(activeSecondary)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = "Positive light is fully dominant today.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Daily Fortune Card
+                item {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Brightness7,
+                                contentDescription = "Fortune",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .padding(top = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text("DAILY COSMIC FORTUNE", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = selectedFortune,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Lucky Alignments Box
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "LUCKY COSMIC ALIGNMENTS",
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.5.sp,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(imageVector = Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("LUCKY COLOR", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(luckyColor, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(imageVector = Icons.Default.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("LUCKY NUMBER", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text("$luckyNumber", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(imageVector = Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text("LUCKY TIME", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(luckyTime, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Daily Advice Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.ThumbUp,
+                                contentDescription = "Advice",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .padding(top = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text("POSITIVE DAILY ADVICE", color = MaterialTheme.colorScheme.tertiary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = selectedAdvice,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Daily Spiritual Message
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Psychology,
+                                contentDescription = "Spiritual",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .padding(top = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text("DAILY SPIRITUAL MESSAGE", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = selectedSpiritual,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Mantra Card
+                item {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                    ) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(imageVector = Icons.Default.SelfImprovement, contentDescription = "Mantra", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text("TODAY'S MANTRA", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                                    .padding(14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "“ $selectedMantra ”",
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Serif,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = mantraDesc,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Puja Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(imageVector = Icons.Default.AllInclusive, contentDescription = "Puja", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(24.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text("RECOMMENDED DAILY PUJA", color = MaterialTheme.colorScheme.tertiary, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(selectedPuja, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(pujaDesc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
+                    }
+                }
+
+                // Moon Phase Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Brightness3,
+                                contentDescription = "Moon Phase",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .rotate(130f)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text("CURRENT MOON PHASE", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(moonPhaseTitle, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(moonPhaseDesc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Planetary Influence Card
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = "Planetary Influence",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text("PLANETARY INFLUENCE", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(planetInfluenceTitle, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(planetInfluenceDesc, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Footer branding
+                item {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "⭐ Guided by Cosmic Alignment & AI Pattern Interpretation ⭐",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 24.dp)
+                    )
+                }
+            }
+        }
+    }
+}

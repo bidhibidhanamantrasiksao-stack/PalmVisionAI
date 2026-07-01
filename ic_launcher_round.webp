@@ -1,0 +1,731 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.*
+import org.json.JSONObject
+import org.json.JSONArray
+import coil.compose.AsyncImage
+import com.example.navigation.Screen
+import com.example.ui.components.*
+import com.example.ui.theme.*
+import com.example.viewmodel.MainViewModel
+
+@Composable
+fun ReportView(viewModel: MainViewModel) {
+    val scan by viewModel.currentScan.collectAsState()
+
+    if (scan == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No Report Loaded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            val scansList by viewModel.scanHistory.collectAsState()
+            val isFav = scansList.find { it.id == scan?.id }?.isFavorite == true
+            CosmicAppBar(
+                title = "Your Destiny Report",
+                onBack = { viewModel.navigateTo(Screen.HOME) },
+                actions = {
+                    IconButton(onClick = { scan?.let { viewModel.toggleFavorite(it.id, !isFav) } }) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Toggle Favorite",
+                            tint = if (isFav) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        },
+        bottomBar = { CosmicBottomNav(Screen.REPORT) { viewModel.navigateTo(it) } }
+    ) { innerPadding ->
+        CosmicBackground {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                // Headline Score Circle
+                item {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), shape = CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), shape = CircleShape)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                "SYNCHRONICITY ALIGNMENT",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(150.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                progress = { (scan?.score ?: 87) / 100f },
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 6.dp,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Text(
+                                "${scan?.score ?: 87}%",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Serif
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            "Overall Destiny Score",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                }
+
+                // Anatomical Insights overlay
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Visibility, contentDescription = "Eye", tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("ANATOMICAL GLOWING GRID", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val lineAnalysisJson = scan?.lineAnalysisJson
+                        val lineMeasurements = remember(lineAnalysisJson) {
+                            if (lineAnalysisJson.isNullOrEmpty()) {
+                                emptyList()
+                            } else {
+                                try {
+                                    val json = JSONObject(lineAnalysisJson)
+                                    val arr = json.getJSONArray("lineMeasurements")
+                                    val list = mutableListOf<com.example.data.analysis.PalmAnalysisEngine.LineMeasurement>()
+                                    for (i in 0 until arr.length()) {
+                                        val obj = arr.getJSONObject(i)
+                                        list.add(
+                                            com.example.data.analysis.PalmAnalysisEngine.LineMeasurement(
+                                                name = obj.getString("name"),
+                                                startX = obj.getDouble("startX").toFloat(),
+                                                startY = obj.getDouble("startY").toFloat(),
+                                                endX = obj.getDouble("endX").toFloat(),
+                                                endY = obj.getDouble("endY").toFloat(),
+                                                length = obj.getDouble("length").toFloat(),
+                                                depth = obj.getDouble("depth").toFloat(),
+                                                curve = obj.getDouble("curve").toFloat(),
+                                                breaks = obj.getInt("breaks"),
+                                                branches = obj.getInt("branches"),
+                                                clarity = obj.getDouble("clarity").toFloat(),
+                                                confidence = obj.getInt("confidence"),
+                                                colorHex = obj.getString("colorHex"),
+                                                description = obj.getString("description")
+                                            )
+                                        )
+                                    }
+                                    list
+                                } catch (e: Exception) {
+                                    emptyList()
+                                }
+                            }
+                        }
+
+                        var selectedLineName by remember { mutableStateOf("Life Line") }
+                        val activeLine = lineMeasurements.find { it.name == selectedLineName }
+
+                        var zoomScale by remember { mutableStateOf(1f) }
+                        var zoomOffset by remember { mutableStateOf(Offset.Zero) }
+                        val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
+                            zoomScale = (zoomScale * zoomChange).coerceIn(1f, 4f)
+                            zoomOffset += offsetChange
+                        }
+
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(300.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(CosmicBackground)
+                                        .transformable(state = transformState),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = scan?.imageUrl ?: "https://lh3.googleusercontent.com/aida-public/AB6AXuDD5TMCWGthyxEbOhVFPhHgGUwaG4Kv5LikSxrrtYwvvO0FNGyZjc3v8jP0qWbLJCZakhLvqXucvyhPqjnd122z5VSUa_P11dmyQUwlwmjCEHycjmqcJEWQ5g4m5TGuIwpKrSXOlQQ_GTX6HBnGSbFvS69uH1jJ3IxMfytXEPv3uZMrpohDSPjuEWeZxgChwivxbgDzUqVVTRsW92p5LVFJPu0T7Jn0S-se4I801o-5-jUtPi9_9MfiXgypnzyYXyxr6T6kVci7WA4",
+                                        contentDescription = "Enhanced Palm Image",
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer(
+                                                scaleX = zoomScale,
+                                                scaleY = zoomScale,
+                                                translationX = zoomOffset.x,
+                                                translationY = zoomOffset.y
+                                            ),
+                                        contentScale = ContentScale.Fit
+                                    )
+
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer(
+                                                scaleX = zoomScale,
+                                                scaleY = zoomScale,
+                                                translationX = zoomOffset.x,
+                                                translationY = zoomOffset.y
+                                            )
+                                    ) {
+                                        val canvasW = size.width
+                                        val canvasH = size.height
+
+                                        lineMeasurements.forEach { line ->
+                                            val isSelected = line.name == selectedLineName
+                                            val color = try {
+                                                Color(android.graphics.Color.parseColor(line.colorHex))
+                                            } catch (e: Exception) {
+                                                GoldAccent
+                                            }
+
+                                            val sX = (line.startX / 800f) * canvasW
+                                            val sY = (line.startY / 600f) * canvasH
+                                            val eX = (line.endX / 800f) * canvasW
+                                            val eY = (line.endY / 600f) * canvasH
+
+                                            val glowWidth = if (isSelected) 14.dp.toPx() else 6.dp.toPx()
+                                            val glowAlpha = if (isSelected) 0.65f else 0.25f
+                                            drawLine(
+                                                color = color.copy(alpha = glowAlpha),
+                                                start = Offset(sX, sY),
+                                                end = Offset(eX, eY),
+                                                strokeWidth = glowWidth,
+                                                cap = StrokeCap.Round
+                                            )
+
+                                            val coreWidth = if (isSelected) 4.dp.toPx() else 2.dp.toPx()
+                                            drawLine(
+                                                color = color,
+                                                start = Offset(sX, sY),
+                                                end = Offset(eX, eY),
+                                                strokeWidth = coreWidth,
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                    }
+
+                                    if (zoomScale > 1.1f) {
+                                        IconButton(
+                                            onClick = {
+                                                zoomScale = 1f
+                                                zoomOffset = Offset.Zero
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp)
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f), CircleShape)
+                                        ) {
+                                            Icon(Icons.Default.ZoomOutMap, contentDescription = "Reset Zoom", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Text(
+                                    text = "💡 Pinch to zoom. Select a line below to view interactive anatomical specifications.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val chipNames = listOf(
+                                        "Life Line", "Heart Line", "Head Line", "Fate Line", 
+                                        "Marriage Line", "Sun Line", "Health Line", "Money Line", 
+                                        "Children Lines", "Travel Lines"
+                                    )
+                                    items(chipNames.size) { idx ->
+                                        val name = chipNames[idx]
+                                        val isSelected = name == selectedLineName
+                                        val borderCol = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                                        val bgCol = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                        
+                                        Box(
+                                            modifier = Modifier
+                                                .background(bgCol, RoundedCornerShape(16.dp))
+                                                .border(1.dp, borderCol, RoundedCornerShape(16.dp))
+                                                .clickable { selectedLineName = name }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = name.uppercase(),
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (activeLine != null) {
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = activeLine.name.uppercase(),
+                                                    color = Color(android.graphics.Color.parseColor(activeLine.colorHex)),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    letterSpacing = 1.sp
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "CONFIDENCE: ${activeLine.confidence}%",
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = FontFamily.Monospace
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(8.dp))
+
+                                            Text(
+                                                text = activeLine.description,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp
+                                            )
+
+                                            Spacer(modifier = Modifier.height(12.dp))
+
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+
+                                            Spacer(modifier = Modifier.height(12.dp))
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("DEPTH INDEX", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text("${(activeLine.depth * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("CLARITY RATIO", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text("${(activeLine.clarity * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("CURVATURE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text("${(activeLine.curve * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text("BREAKS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text("${activeLine.breaks}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Predictions list
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("COSMIC PROJECTIONS", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        ProjectionCard(
+                            title = "Career",
+                            body = scan?.careerReading ?: "",
+                            icon = Icons.Default.Work,
+                            tag = "STRENGTH: HIGH"
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        ProjectionCard(
+                            title = "Love",
+                            body = scan?.loveReading ?: "",
+                            icon = Icons.Default.Favorite,
+                            tag = "HARMONY: 92%"
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        ProjectionCard(
+                            title = "Health",
+                            body = scan?.healthReading ?: "",
+                            icon = Icons.Default.FitnessCenter,
+                            tag = "VITALITY: STABLE"
+                        )
+                    }
+                }
+
+                // Spiritual remedies
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text("REMEDIES & GUIDANCE", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        GlassCard(borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.TempleHindu,
+                                        contentDescription = "Puja",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(16.dp))
+
+                                Column {
+                                    Text(
+                                        text = scan?.puja ?: "Puja & Mantra Alignment",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    Text(
+                                        text = "To stabilize the celestial alignments mapped on your palm grid, incorporate this spiritual sadhana for the next 21 days:",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 14.sp
+                                    )
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
+                                            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)))
+                                            .padding(12.dp)
+                                    ) {
+                                        Column {
+                                            Text("RECOMMENDED MANTRA", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "\"${scan?.mantra}\"",
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontWeight = FontWeight.Bold,
+                                                fontStyle = FontStyle.Italic,
+                                                fontSize = 15.sp
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = "Check", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Chant 108 times during Brahma Muhurta.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // CTA Action Buttons
+                item {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.navigateTo(Screen.CELESTIAL) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("VIEW CELESTIAL BLUEPRINT", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    scan?.let { s ->
+                                        val reportText = """
+                                            ==================================================
+                                            CELESTIAL PALM VISION AI - MYSTICAL REPORT
+                                            ==================================================
+                                            Destiny Title: ${s.title}
+                                            Celestial Category: ${s.category.uppercase()}
+                                            Overall Synchronicity Score: ${s.score}%
+                                            Hand Type Analyzed: ${s.handType}
+                                            ==================================================
+                                            
+                                            1. LIFE LINE READING:
+                                            ${s.lifeReading}
+                                            
+                                            2. CAREER & DESTINY READING:
+                                            ${s.careerReading}
+                                            
+                                            3. LOVE & SOUL READING:
+                                            ${s.loveReading}
+                                            
+                                            4. HEALTH & VITALITY FLOW:
+                                            ${s.healthReading}
+                                            
+                                            ==================================================
+                                            SAGELY ADVICE & COSMIC MANTRAS
+                                            ==================================================
+                                            Mantra: ${s.mantra}
+                                            Planetary Puja: ${s.puja}
+                                            Lucky Color: ${s.luckyColor}
+                                            Lucky Number: ${s.luckyNumber}
+                                            Lucky Gemstone: ${s.luckyGem}
+                                            
+                                            SAGE ADVICE:
+                                            ${s.sageAdvice}
+                                            
+                                            ==================================================
+                                            Warning Signs: ${s.warningSigns}
+                                            ==================================================
+                                            Disclaimer: For entertainment and spiritual exploration.
+                                        """.trimIndent()
+
+                                        val sendIntent = android.content.Intent().apply {
+                                            action = android.content.Intent.ACTION_SEND
+                                            putExtra(android.content.Intent.EXTRA_TEXT, reportText)
+                                            putExtra(android.content.Intent.EXTRA_SUBJECT, "Astro Destiny Report - ${s.title}")
+                                            type = "text/plain"
+                                        }
+                                        context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Celestial Report"))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Share", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("SHARE REPORT", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    scan?.let { s ->
+                                        val printManager = context.getSystemService(android.content.Context.PRINT_SERVICE) as? android.print.PrintManager
+                                        if (printManager != null) {
+                                            val jobName = "PalmVision_${s.category}_Report"
+                                            val printAdapter = object : android.print.PrintDocumentAdapter() {
+                                                override fun onLayout(
+                                                    oldAttributes: android.print.PrintAttributes?,
+                                                    newAttributes: android.print.PrintAttributes?,
+                                                    cancellationSignal: android.os.CancellationSignal?,
+                                                    callback: LayoutResultCallback?,
+                                                    extras: android.os.Bundle?
+                                                ) {
+                                                    if (cancellationSignal?.isCanceled == true) {
+                                                        callback?.onLayoutCancelled()
+                                                        return
+                                                    }
+                                                    val info = android.print.PrintDocumentInfo.Builder(jobName)
+                                                        .setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                                                        .setPageCount(1)
+                                                        .build()
+                                                    callback?.onLayoutFinished(info, true)
+                                                }
+
+                                                override fun onWrite(
+                                                    pages: Array<out android.print.PageRange>?,
+                                                    destination: android.os.ParcelFileDescriptor?,
+                                                    cancellationSignal: android.os.CancellationSignal?,
+                                                    callback: WriteResultCallback?
+                                                ) {
+                                                    var output: java.io.FileOutputStream? = null
+                                                    try {
+                                                        output = java.io.FileOutputStream(destination?.fileDescriptor)
+                                                        val documentBody = """
+                                                            <html>
+                                                            <head>
+                                                                <style>
+                                                                    body { font-family: 'Georgia', serif; padding: 40px; color: #1D0C26; background: #FFF; }
+                                                                    h1 { color: #8A2BE2; text-align: center; border-bottom: 2px solid #FFD700; padding-bottom: 10px; }
+                                                                    .score { font-size: 24px; font-weight: bold; text-align: center; color: #FF8C00; margin: 20px 0; }
+                                                                    h2 { color: #8A2BE2; border-left: 4px solid #FFD700; padding-left: 10px; margin-top: 30px; }
+                                                                    p { font-size: 14px; line-height: 1.6; }
+                                                                    .footer { text-align: center; font-size: 10px; color: #888; margin-top: 50px; border-top: 1px solid #ddd; padding-top: 10px; }
+                                                                </style>
+                                                            </head>
+                                                            <body>
+                                                                <h1>PALM VISION AI - DESTINY REPORT</h1>
+                                                                <div class="score">SYNCHRONICITY SCORE: ${s.score}% (${s.category.uppercase()})</div>
+                                                                <p><strong>Hand Orientation:</strong> ${s.handType}</p>
+                                                                
+                                                                <h2>1. LIFE MATRIX</h2>
+                                                                <p>${s.lifeReading}</p>
+                                                                
+                                                                <h2>2. CAREER & DESTINY MATRIX</h2>
+                                                                <p>${s.careerReading}</p>
+                                                                
+                                                                <h2>3. LOVE & SOUL MATRIX</h2>
+                                                                <p>${s.loveReading}</p>
+                                                                
+                                                                <h2>4. HEALTH & VITALITY FLOW</h2>
+                                                                <p>${s.healthReading}</p>
+                                                                
+                                                                <h2>5. SAGE PLANETARY ALIGNMENT</h2>
+                                                                <p><strong>Celestial Mantra:</strong> ${s.mantra}</p>
+                                                                
+                                                                <p><strong>Recommended Puja:</strong> ${s.puja}</p>
+                                                                <p><strong>Auspicious Color:</strong> ${s.luckyColor} | <strong>Auspicious Number:</strong> ${s.luckyNumber}</p>
+                                                                <p><strong>Sage Advice:</strong> ${s.sageAdvice}</p>
+                                                                
+                                                                <div class="footer">
+                                                                    FOR ENTERTAINMENT PURPOSES ONLY. COPYRIGHT &copy; PALM VISION AI.
+                                                                </div>
+                                                            </body>
+                                                            </html>
+                                                        """.trimIndent()
+                                                        output.write(documentBody.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+                                                        callback?.onWriteFinished(arrayOf(android.print.PageRange.ALL_PAGES))
+                                                    } catch (e: Exception) {
+                                                        callback?.onWriteFailed(e.message)
+                                                    } finally {
+                                                        output?.close()
+                                                    }
+                                                }
+                                            }
+                                            printManager.print(jobName, printAdapter, null)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = "PDF", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("EXPORT PDF", color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { viewModel.navigateTo(Screen.HOME) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
+                        ) {
+                            Text("SCAN ANOTHER PALM", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Disclaimer
+                item {
+                    Text(
+                        text = "DISCLAIMER: PALM VISION AI IS FOR ENTERTAINMENT PURPOSES ONLY. PREDICTIONS ARE GENERATIVE AND BASED ON ALGORITHMIC PATTERN RECOGNITION. CONSULT PROFESSIONALS FOR SERIOUS FINANCIAL, MEDICAL, OR LEGAL MATTERS.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+                }
+            }
+        }
+    }
+}

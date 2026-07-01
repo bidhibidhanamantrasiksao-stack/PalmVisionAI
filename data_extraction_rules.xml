@@ -1,0 +1,17 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val CosmicBackground = Color(0xFF0E0514)
+val CosmicSurface = Color(0xFF1D0C26)
+val CosmicSurfaceHigh = Color(0xFF2E173E)
+val GoldAccent = Color(0xFFFFD700)
+val NeonCyan = Color(0xFF00F1FB)
+val NeonPurple = Color(0xFFB600F8)
+val TextPrimary = Color(0xFFF6D9FD)
+val TextSecondary = Color(0xFFC0AEC7)
+val CardBackground = Color(0x12FFFFFF)
+val GlowGold = Color(0xFFFFE16D)
+val ErrorRed = Color(0xFFFFB4AB)
+val WarningContainer = Color(0x2893000A)
+val GlowPurple = Color(0xFFebb2ff)
